@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+venv/
+.pytest_cache/
+.coverage
+postgres_data/
+redis_data/
