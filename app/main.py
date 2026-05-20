@@ -1,51 +1,45 @@
 import os
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
-from aiogram import Bot, Dispatcher, types
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
-BOT_TOKEN = os.environ["BOT_TOKEN"]
-WEBHOOK_PATH = f"/bot/{BOT_TOKEN}"
-WEBHOOK_URL = os.environ["WEBHOOK_URL"]
+# Настраиваем логирование, чтобы видеть ошибки и статусы в консоли сервера
+logging.basicConfig(level=logging.INFO)
 
+# Получаем переменные окружения
+BOT_TOKEN = os.environ["BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 
-# Setup SQLAlchemy Async Engine
-engine = create_async_engine(DATABASE_URL, echo=True)
+# Настройка асинхронного движка БД
+engine = create_async_engine(DATABASE_URL, echo=False)  # echo=False уберет лишний спам от SQL в логах
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
-# Setup Aiogram Bot & Dispatcher
+# Импортируем middleware
 from app.bot.middlewares import DbSessionMiddleware
-bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher()
-dp.update.middleware(DbSessionMiddleware(session_pool=async_session))
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: Set webhook
-    await bot.set_webhook(url=WEBHOOK_URL,
-                          allowed_updates=dp.resolve_used_update_types(),
-                          drop_pending_updates=True)
-    yield
-    # Shutdown: Remove webhook and close engine
-    await bot.delete_webhook()
-    await bot.session.close()
-    await engine.dispose()
+async def main():
+    # Настройка бота и диспетчера
+    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
 
-app = FastAPI(lifespan=lifespan)
+    # Подключаем middleware для работы с БД
+    dp.update.middleware(DbSessionMiddleware(session_pool=async_session))
 
-@app.post(WEBHOOK_PATH)
-async def bot_webhook(request: Request):
-    update = types.Update.model_validate(await request.json(), context={"bot": bot})
-    await dp.feed_update(bot, update)
-    return {"status": "ok"}
+    # Удаляем вебхук на всякий случай (если он был привязан к токену ранее)
+    await bot.delete_webhook(drop_pending_updates=True)
 
-@app.get("/health")
-async def health_check():
-    return {"status": "ok"}
+    try:
+        logging.info("Бот успешно запущен в режиме Polling...")
+        # Запускаем постоянный опрос серверов Telegram
+        await dp.start_polling(bot)
+    finally:
+        # Корректное завершение работы при остановке контейнера
+        await bot.session.close()
+        await engine.dispose()
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    # Запускаем асинхронный цикл
+    asyncio.run(main())
