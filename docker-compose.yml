@@ -3,13 +3,9 @@ version: '3.8'
 services:
   app:
     build: .
-    ports:
-      - "8000:8000"
+    # Убрали проброс портов (8000:8000), так как для Polling веб-сервер не нужен
     env_file:
       - .env
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/tutorbot
-      - REDIS_URL=redis://redis:6379/0
     depends_on:
       - db
       - redis
@@ -18,9 +14,10 @@ services:
   db:
     image: postgres:15-alpine
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=tutorbot
+      # Настройки при создании чистой БД (совпадают с вашим .env)
+      - POSTGRES_USER=edtech_user
+      - POSTGRES_PASSWORD=secret_pass
+      - POSTGRES_DB=edtech_bot_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
